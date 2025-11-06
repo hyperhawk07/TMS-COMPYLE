@@ -1,0 +1,371 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Users and Authentication
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?  @map("password_hash")
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  avatarUrl    String?  @map("avatar_url")
+  roleId       String   @map("role_id")
+  clientId     String   @map("client_id")
+  isActive     Boolean  @default(true) @map("is_active")
+  lastLogin    DateTime? @map("last_login")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  role                   Role          @relation(fields: [roleId], references: [id])
+  client                 Client        @relation(fields: [clientId], references: [id])
+  managedProjects        Project[]     @relation("ProjectManager")
+  createdTasks           Task[]        @relation("TaskCreator")
+  assignedTasks          Task[]        @relation("TaskAssignee")
+  leadTeams              Team[]        @relation("TeamLead")
+  teamMemberships        TeamMember[]
+  organizedMeetings      Meeting[]     @relation("MeetingOrganizer")
+  uploadedFiles          File[]        @relation("FileUploader")
+  kpiRecords             KpiRecord[]
+  sentMessages           ChatMessage[] @relation("MessageSender")
+  conflicts              Conflict[]
+  notifications          Notification[]
+
+  @@map("users")
+}
+
+// Roles and Permissions
+model Role {
+  id             String  @id @default(cuid())
+  name           String  @unique
+  permissions    Json    @default("{}")
+  hierarchyLevel Int     @map("hierarchy_level")
+  description    String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  users User[]
+
+  @@map("roles")
+}
+
+// Client Configuration
+model Client {
+  id              String   @id @default(cuid())
+  name            String
+  domain          String   @unique
+  settings        Json     @default("{}")
+  brandingConfig  Json     @default("{}") @map("branding_config")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  // Relations
+  users    User[]
+  projects Project[]
+
+  @@map("clients")
+}
+
+// Projects
+model Project {
+  id                String    @id @default(cuid())
+  name              String
+  description       String?
+  clientId          String    @map("client_id")
+  projectManagerId  String    @map("project_manager_id")
+  status            ProjectStatus @default(ACTIVE)
+  priority          Priority  @default(MEDIUM)
+  startDate         DateTime? @map("start_date") @db.Date
+  endDate           DateTime? @map("end_date") @db.Date
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  client      Client       @relation(fields: [clientId], references: [id])
+  projectManager User       @relation("ProjectManager", fields: [projectManagerId], references: [id])
+  tasks       Task[]
+  teams       Team[]
+  files       File[]
+  meetings    Meeting[]
+
+  @@map("projects")
+}
+
+// Tasks
+model Task {
+  id             String     @id @default(cuid())
+  title          String
+  description    String?
+  projectId      String     @map("project_id")
+  assigneeId     String?    @map("assignee_id")
+  creatorId      String     @map("creator_id")
+  status         TaskStatus @default(TODO)
+  priority       Priority   @default(MEDIUM)
+  tag            TaskTag
+  estimatedHours Int?       @map("estimated_hours")
+  actualHours    Int?       @map("actual_hours")
+  dueDate        DateTime?  @map("due_date")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  project  Project @relation(fields: [projectId], references: [id])
+  assignee User?   @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  creator  User    @relation("TaskCreator", fields: [creatorId], references: [id])
+  files    File[]
+  comments Comment[]
+
+  @@map("tasks")
+}
+
+// Teams
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  projectId   String   @map("project_id")
+  teamLeadId  String   @map("team_lead_id")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  project    Project      @relation(fields: [projectId], references: [id])
+  teamLead   User         @relation("TeamLead", fields: [teamLeadId], references: [id])
+  members    TeamMember[]
+  files      File[]
+  messages   ChatMessage[]
+  meetings   Meeting[]
+
+  @@map("teams")
+}
+
+// Team Members
+model TeamMember {
+  id       String   @id @default(cuid())
+  teamId   String   @map("team_id")
+  userId   String   @map("user_id")
+  role     String   @default("member")
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  // Relations
+  team Team @relation(fields: [teamId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+// Comments on Tasks
+model Comment {
+  id        String   @id @default(cuid())
+  taskId    String   @map("task_id")
+  authorId  String   @map("author_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  task   Task @relation(fields: [taskId], references: [id])
+  author User @relation(fields: [authorId], references: [id])
+
+  @@map("comments")
+}
+
+// Meetings (M.O.M)
+model Meeting {
+  id           String        @id @default(cuid())
+  title        String
+  description  String?
+  organizerId  String        @map("organizer_id")
+  startTime    DateTime      @map("start_time")
+  endTime      DateTime      @map("end_time")
+  meetingId    String?       @unique @map("meeting_id")
+  status       MeetingStatus @default(SCHEDULED)
+  transcriptUrl String?      @map("transcript_url")
+  summaryUrl   String?       @map("summary_url")
+  pdfUrl       String?       @map("pdf_url")
+  attendees    Json          @default("[]")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  organizer User   @relation("MeetingOrganizer", fields: [organizerId], references: [id])
+  project   Project? @relation(fields: [projectId], references: [id])
+  team      Team?    @relation(fields: [teamId], references: [id])
+
+  @@map("meetings")
+}
+
+// Files and Storage
+model File {
+  id            String      @id @default(cuid())
+  filename      String
+  originalName  String      @map("original_name")
+  fileSize      BigInt      @map("file_size")
+  mimeType      String      @map("mime_type")
+  s3Key         String      @map("s3_key")
+  s3Bucket      String      @map("s3_bucket")
+  uploadedBy    String      @map("uploaded_by")
+  contextType   String?     @map("context_type")
+  contextId     String?     @map("context_id")
+  visibility    FileVisibility @default(TEAM)
+  tags          Json        @default("[]")
+  version       Int         @default(1)
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  uploader User @relation("FileUploader", fields: [uploadedBy], references: [id])
+  task     Task? @relation(fields: [taskId], references: [id])
+  project  Project? @relation(fields: [projectId], references: [id])
+  team     Team? @relation(fields: [teamId], references: [id])
+
+  @@map("files")
+}
+
+// KPI Data
+model KpiRecord {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  metricName   String   @map("metric_name")
+  metricValue  Decimal  @map("metric_value")
+  periodStart  DateTime @map("period_start") @db.Date
+  periodEnd    DateTime @map("period_end") @db.Date
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("kpi_records")
+}
+
+// Chat Messages
+model ChatMessage {
+  id          String           @id @default(cuid())
+  teamId      String           @map("team_id")
+  senderId    String           @map("sender_id")
+  content     String
+  type        ChatMessageType  @default(TEXT)
+  attachments Json             @default("[]")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  team   Team @relation(fields: [teamId], references: [id])
+  sender User @relation("MessageSender", fields: [senderId], references: [id])
+
+  @@map("chat_messages")
+}
+
+// Conflicts
+model Conflict {
+  id                String        @id @default(cuid())
+  userId            String        @map("user_id")
+  type              ConflictType
+  primaryEventId    String        @map("primary_event_id")
+  conflictingEventId String       @map("conflicting_event_id")
+  status            ConflictStatus @default(DETECTED)
+  aiSuggestion      String?       @map("ai_suggestion")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  resolvedAt        DateTime?     @map("resolved_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("conflicts")
+}
+
+// Notifications
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false) @map("is_read")
+  actionUrl String?          @map("action_url")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+// Enums
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELED
+}
+
+enum ProjectStatus {
+  ACTIVE
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+}
+
+enum Priority {
+  VERY_HIGH
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TaskTag {
+  MINOR_ISSUE
+  MAJOR_ISSUE
+  BUG_FIX
+  CONFIGURATION
+  ENHANCEMENT
+  MINOR_ENHANCEMENT
+  MAJOR_ENHANCEMENT
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum FileVisibility {
+  PRIVATE
+  TEAM
+  PROJECT
+  ORGANIZATION
+}
+
+enum ChatMessageType {
+  TEXT
+  FILE
+  IMAGE
+}
+
+enum ConflictType {
+  MEETING_OVERLAP
+  TASK_MEETING_CLASH
+  WORK_HOUR_BREACH
+}
+
+enum ConflictStatus {
+  DETECTED
+  RESOLVING
+  RESOLVED
+  IGNORED
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_UPDATED
+  MEETING_REMINDER
+  CONFLICT_DETECTED
+  FILE_SHARED
+}
