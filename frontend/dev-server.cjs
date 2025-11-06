@@ -34,7 +34,11 @@ const server = http.createServer((req, res) => {
   // Determine file path
   let filePath = '.' + req.url;
   if (filePath === './') {
-    filePath = './indexMinimal.html';
+    filePath = './index-dev.html';
+  } else if (filePath === './login') {
+    filePath = './login.html';
+  } else if (filePath === './dashboard') {
+    filePath = './dashboard.html';
   }
 
   // Get file extension
