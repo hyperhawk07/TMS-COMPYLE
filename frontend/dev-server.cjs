@@ -39,6 +39,8 @@ const server = http.createServer((req, res) => {
     filePath = './login.html';
   } else if (filePath === './dashboard') {
     filePath = './dashboard.html';
+  } else if (filePath === './tasks') {
+    filePath = './tasks.html';
   }
 
   // Get file extension
